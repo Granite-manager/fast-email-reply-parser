@@ -1,0 +1,22 @@
+[package]
+name = "fast_email_reply_parser"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "The reply part of a plain-text email. Same results as the email_reply_parser crate, in linear time."
+license = "MIT"
+repository = "https://github.com/Granite-manager/fast-email-reply-parser"
+readme = "README.md"
+keywords = ["email", "reply", "parser", "quote", "signature"]
+categories = ["email", "parser-implementations", "text-processing"]
+
+[dependencies]
+fancy-regex = "0.13"
+regex = "1"
+
+[dev-dependencies]
+# The crate this one reproduces: the tests and the bench compare with it.
+email_reply_parser = "=0.1.2"
+
+[profile.release]
+debug = false
