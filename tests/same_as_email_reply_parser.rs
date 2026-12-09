@@ -76,6 +76,8 @@ fn made_up_emails() {
         "---------- Forwarded message ---------\nFrom: X <x@example.com>\nSubject: Y\n\nBody",
         "On Tue someone\nwrote:\n> quoted\nOn Wed other wrote:\n>> more",
         "Price is $1 or $$2\n\nOn Mon, $1 Ann\nwrote:\n> ok",
+        "On $0 $2 ${1} $$ $é $1é $_ ${} ${2 $ x\nwrote:\n> ok",
+        "On\u{a0}$2 $02 $99999999999999999999 $٣ ${é}\nwrote:\n> ok",
         "*From:* Ann <ann@example.com>\n*Sent:* Monday\n\nhello",
         "Reply\n -------\nsig",
     ] {
@@ -115,7 +117,7 @@ fn the_original_crates_commented_out_tests() {
 /// runs more.
 #[test]
 fn random_texts() {
-    const PIECES: [&str; 28] = [
+    const PIECES: [&str; 35] = [
         "On",
         "On ",
         "On\u{a0}",
@@ -142,6 +144,13 @@ fn random_texts() {
         "$1",
         "${2}",
         "$$",
+        "$",
+        "{",
+        "}",
+        "$x",
+        "$3",
+        "_",
+        "0",
         "é",
         "\r\n",
     ];

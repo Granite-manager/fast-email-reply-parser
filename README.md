@@ -82,10 +82,10 @@ cargo run --release --example bench
   regex) the original leaves the header unjoined, and this crate computes
   that same backtrack count in one pass and does the same.
 
-It depends on `regex` and `fancy-regex`, as the original does (`fancy-regex`
-only for a rare case: a header holding `$`, which the original's `replace`
-expands as a group reference, so even that matches). Peak memory is the same
-as the original's on the emails both can read.
+Its only dependency is `regex`; the original also needs `fancy-regex`. Even
+the original's quirk with a header holding `$` (its `replace` expands it as a
+group reference, fancy-regex's way) is reproduced. Peak memory is the same as
+the original's on the emails both can read.
 
 ## Conformance
 
