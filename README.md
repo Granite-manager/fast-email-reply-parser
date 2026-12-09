@@ -51,6 +51,52 @@ Run it yourself:
 cargo run --release --example bench
 ```
 
+### Since dropping fancy-regex (b259ec0 → 441c254)
+
+Earlier commits (up to b259ec0) depended on fancy-regex for one case: when
+the joined "On ... wrote:" header holds a `$`, they ran the original's
+regex again over the whole text, only so that fancy-regex's `replace` would
+expand the `$` as the original does. That second search is quadratic. Since
+441c254 the `$` is expanded in one pass over the header already found, so
+every email is read in linear time. The results are the same.
+
+Headers holding `$` (such as "Person (paid $5) wrote:"), time per call:
+
+| Size | b259ec0 (fancy-regex) | 441c254 | Faster |
+|---|---|---|---|
+| 2 KB | 70.5 µs | 7.4 µs | 9.5× |
+| 32 KB | 4.1 ms | 0.11 ms | 36× |
+| 256 KB | 186 ms | 0.86 ms | 218× |
+| 2 MB | 6.8 ms | 6.8 ms | same (the original leaves a header this far in unjoined, so neither runs the regex) |
+
+Every other email takes the same code path in both, and runs at the same
+speed (within 3%):
+
+| Size | b259ec0 | 441c254 |
+|---|---|---|
+| 2 KB | 7.7 µs | 7.7 µs |
+| 32 KB | 119 µs | 120 µs |
+| 256 KB | 914 µs | 938 µs |
+| 2 MB | 7.66 ms | 7.89 ms |
+
+| | b259ec0 | 441c254 |
+|---|---|---|
+| Dependencies (crates in the tree, this one included) | 12 | 8 |
+| Smallest program that calls `parse_reply` (release, thin LTO, stripped) | 1.71 MB | 1.45 MB (−15%) |
+| Clean release build | 3.9 s | 2.4 s |
+| Peak memory, 256 KB email holding `$` | 6.6 MB | 6.3 MB |
+
+Measured on the same machine as the table above. Each case ran in its own
+process: the time is the mean over 2 seconds of calls, and the peak memory
+comes from `/usr/bin/time -l`. Both commits give the same reply on every
+row.
+
+The two commits were also run side by side, comparing every public field of
+the message and of each fragment, and `parse_reply`: no difference on
+20,000,016 random texts built from "On", "wrote:", `$`, `${1}`, `$$`, `{`,
+`}`, non-ASCII letters and digits, and the like, or on 1,024 texts made from
+256 email files (each as is, with CRLF, and with `$` put into its headers).
+
 ## Why it is faster
 
 - **No regexes built per call.** The original compiles five regexes for every
@@ -62,6 +108,9 @@ cargo run --release --example bench
   wrote:" header with `(?s)(?!On.*On\s.+?wrote:)(On\s(.+?)wrote:)`: at every
   "On" a lookahead scans to the end of the text. This crate finds the same
   match in one pass (the last "On" + whitespace before the last "wrote:").
+  A header holding `$`, which the original's `replace` expands as a group
+  reference, is expanded in one pass over the header, not by running the
+  regex again.
 
 ## Other benefits
 
