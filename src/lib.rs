@@ -23,15 +23,9 @@
 //! difference: the original panics on texts from about 1,000,000 characters
 //! (fancy-regex's backtrack limit, in its Outlook regex); this crate does not.
 
-use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// Only for a replacement holding `$`, which the crate's `replace` expands
-/// as a group reference.
-static MULTI_QUOTE_HEADER: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?s)(?!On.*On\s.+?wrote:)(On\s(.+?)wrote:)").expect("valid regex")
-});
 static SIGNATURE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(--|__|-\w)|(^Sent from my (\w+\s*){1,3})").expect("valid regex")
 });
@@ -65,6 +59,45 @@ fn multi_quote_header(text: &str) -> Option<(usize, usize)> {
         return None;
     }
     Some((at, wrote + "wrote:".len()))
+}
+
+/// `template` as fancy-regex's `replace` expands it, with `groups` the
+/// match's capture groups by number (the original passes the joined quote
+/// header as a replacement, so a `$` in it reads as a group reference).
+///
+/// `$$` is a `$`. `${id}` and `$id`, an id being the longest run of letters,
+/// digits (any script) and `_`, are group `id` when `id` is a decimal number
+/// below `groups.len()`, else nothing. Any other `$` stays as it is.
+fn expand_like_fancy_regex(template: &str, groups: &[&str]) -> String {
+    let is_id_char = |c: char| c.is_alphanumeric() || c == '_';
+    let group = |id: &str| id.parse::<usize>().ok().and_then(|n| groups.get(n).copied());
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(dollar) = rest.find('$') {
+        out.push_str(&rest[..dollar]);
+        let tail = &rest[dollar + 1..];
+        let braced = tail.strip_prefix('{').and_then(|inner| {
+            let len = inner.find(|c| !is_id_char(c))?;
+            (len > 0 && inner[len..].starts_with('}')).then(|| (&inner[..len], len + 2))
+        });
+        let bare_len = tail.find(|c| !is_id_char(c)).unwrap_or(tail.len());
+        let skip = if tail.starts_with('$') {
+            out.push('$');
+            1
+        } else if let Some((id, skip)) = braced {
+            out.push_str(group(id).unwrap_or_default());
+            skip
+        } else if bare_len > 0 {
+            out.push_str(group(&tail[..bare_len]).unwrap_or_default());
+            bare_len
+        } else {
+            out.push('$');
+            0
+        };
+        rest = &tail[skip..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// fancy-regex's default backtrack limit, which the original crate keeps.
@@ -173,12 +206,16 @@ impl EmailMessage {
     #[must_use]
     pub fn read(mut self) -> Self {
         if let Some((start, end)) = multi_quote_header(&self.text) {
-            let joined = self.text[start..end].replace('\n', "");
-            self.text = if joined.contains('$') {
-                MULTI_QUOTE_HEADER.replace(&self.text, joined).into_owned()
-            } else {
-                format!("{}{joined}{}", &self.text[..start], &self.text[end..])
-            };
+            let header = &self.text[start..end];
+            let mut joined = header.replace('\n', "");
+            if joined.contains('$') {
+                // The groups of `(?s)(?!On.*On\s.+?wrote:)(On\s(.+?)wrote:)`:
+                // the match twice, then what lies between `On\s` and `wrote:`.
+                let space = header[2..].chars().next().map_or(0, char::len_utf8);
+                let name = &header[2 + space..header.len() - "wrote:".len()];
+                joined = expand_like_fancy_regex(&joined, &[header, header, name]);
+            }
+            self.text = format!("{}{joined}{}", &self.text[..start], &self.text[end..]);
         }
         self.text = split_outlook_reply(&self.text);
 
